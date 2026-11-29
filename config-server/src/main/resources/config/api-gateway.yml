@@ -1,6 +1,5 @@
 server:
   port: 8080
-  forward-headers-strategy: framework
 
 resilience4j:
   timelimiter:
@@ -28,7 +27,8 @@ spring:
       port: ${REDIS_PORT:6379}
   cloud:
     gateway:
-
+      forwarded:
+        enabled: false
       default-filters:
         - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_UNIQUE
       globalcors:
