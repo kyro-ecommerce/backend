@@ -181,11 +181,7 @@ jobs:
           CONFIG_CHANGED: ${{ needs.check-changes.outputs.config_changed }}
         run: |
           ssh -i ~/.ssh/id_deploy "${VPS_USER}@${VPS_HOST}" \
-            GHCR_USERNAME="$GHCR_USERNAME" \
-            GHCR_TOKEN="$GHCR_TOKEN" \
-            SERVICES_LIST="$SERVICES_LIST" \
-            CONFIG_CHANGED="$CONFIG_CHANGED" \
-            'bash -s' <<'EOF'
+            "GHCR_USERNAME=$(printf '%q' "$GHCR_USERNAME") GHCR_TOKEN=$(printf '%q' "$GHCR_TOKEN") SERVICES_LIST=$(printf '%q' "$SERVICES_LIST") CONFIG_CHANGED=$(printf '%q' "$CONFIG_CHANGED") bash -s" <<'EOF'
           set -euo pipefail
 
           exec 9>/tmp/kyro-deploy.lock
