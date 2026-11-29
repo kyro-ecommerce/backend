@@ -23,8 +23,9 @@ public class AdminProductController {
   }
 
   @PostMapping
-  public ResponseEntity<Product> createProduct(@Valid @RequestBody CreateProductRequest request) {
-    Product product = productService.createProduct(request);
+  public ResponseEntity<ProductDTO> createProduct(
+      @Valid @RequestBody CreateProductRequest request) {
+    ProductDTO product = productService.createProduct(request);
     return ResponseEntity.status(HttpStatus.CREATED).body(product);
   }
 

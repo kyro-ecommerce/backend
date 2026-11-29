@@ -126,17 +126,6 @@ public class OrderController {
       @PathVariable("id") Long orderId,
       @RequestHeader("X-User-Id") Long userId,
       @Valid @RequestBody UpdateOrderStatusRequest request) {
-
-    Order order = orderService.findOrderById(orderId);
-    if (!order.getUserId().equals(userId)) {
-      throw new DomainException(HttpStatus.FORBIDDEN, "Bạn không có quyền hủy đơn hàng này.");
-    }
-
-    if (request.status() != com.kyro.enums.OrderStatus.CANCELLED) {
-      throw new DomainException(HttpStatus.BAD_REQUEST, "Khách hàng chỉ có thể hủy đơn hàng.");
-    }
-    Order cancelledOrder = orderService.updateOrderStatus(orderId, request.status());
-    OrderDTO orderDTO = new OrderDTO(cancelledOrder);
-    return ResponseEntity.ok(orderDTO);
+    return ResponseEntity.ok(orderService.cancelCustomerOrder(orderId, userId, request.status()));
   }
 }

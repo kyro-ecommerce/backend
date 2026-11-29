@@ -101,7 +101,6 @@ public class UserService {
             });
   }
 
-  @Transactional
   public UserDTO convertUserToDto(User user) {
     UserDTO userDTO = new UserDTO();
     userDTO.setId(user.getId());
@@ -114,7 +113,10 @@ public class UserService {
             : "UNKNOWN");
     userDTO.setMobile(user.getPhone());
     userDTO.setActive(user.isActive());
-    userDTO.setAddresses(user.getAddress());
+    userDTO.setAddresses(
+        user.getAddress() != null
+            ? user.getAddress().stream().map(AddressDTO::new).toList()
+            : List.of());
     userDTO.setCreatedAt(user.getCreatedAt());
     userDTO.setImageUrl(user.getImageUrl());
     userDTO.setOauthProvider(user.getOauthProvider());
@@ -156,6 +158,7 @@ public class UserService {
     return isValid;
   }
 
+  @Transactional(readOnly = true)
   public UserDTO findUserProfileByJwt(String jwt) {
     if (jwt != null && jwt.startsWith("Bearer ")) {
       jwt = jwt.substring(7); // Remove "Bearer " prefix
@@ -182,7 +185,12 @@ public class UserService {
     return user;
   }
 
-  public AddressDTO addUserAddress(User user, AddAddressRequest request) {
+  @Transactional
+  public AddressDTO addUserAddress(String email, AddAddressRequest request) {
+    User user = userRepository.findByEmail(email);
+    if (user == null) {
+      throw new EntityNotFoundException("User not found for email: " + email);
+    }
     List<Address> address = user.getAddress();
     if (address == null) {
       address = new ArrayList<>();

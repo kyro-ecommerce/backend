@@ -540,7 +540,10 @@ public class OrderService {
 
   @Transactional
   public Order confirmedOrder(Long orderId) {
-    Order order = findOrderByIdForUpdate(orderId);
+    return confirmLocked(findOrderByIdForUpdate(orderId));
+  }
+
+  private Order confirmLocked(Order order) {
     if (order.getOrderStatus() != OrderStatus.PENDING) {
       throw invalidOrderState(
           "Đơn hàng không thể xác nhận ở trạng thái hiện tại (" + order.getOrderStatus() + ")");
@@ -548,7 +551,7 @@ public class OrderService {
     if (!confirmOrderIfReady(order)) {
       throw invalidOrderState("Đơn hàng chưa hoàn tất giữ hàng hoặc thanh toán.");
     }
-    log.info("Order ID {} confirmed.", orderId);
+    log.info("Order ID {} confirmed.", order.getId());
     Order savedOrder = orderRepository.save(order);
     publishOrderConfirmation(savedOrder);
     return savedOrder;
@@ -556,7 +559,10 @@ public class OrderService {
 
   @Transactional
   public Order shippedOrder(Long orderId) {
-    Order order = findOrderByIdForUpdate(orderId);
+    return shipLocked(findOrderByIdForUpdate(orderId));
+  }
+
+  private Order shipLocked(Order order) {
     if (order.getOrderStatus() != OrderStatus.CONFIRMED) {
       throw invalidOrderState(
           "Đơn hàng phải được xác nhận trước khi gửi (trạng thái hiện tại: "
@@ -564,13 +570,16 @@ public class OrderService {
               + ")");
     }
     order.setOrderStatus(OrderStatus.SHIPPED);
-    log.info("Order ID {} shipped.", orderId);
+    log.info("Order ID {} shipped.", order.getId());
     return orderRepository.save(order);
   }
 
   @Transactional
   public Order deliveredOrder(Long orderId) {
-    Order order = findOrderByIdForUpdate(orderId);
+    return deliverLocked(findOrderByIdForUpdate(orderId));
+  }
+
+  private Order deliverLocked(Order order) {
     if (order.getOrderStatus() != OrderStatus.SHIPPED) {
       throw invalidOrderState(
           "Đơn hàng phải được gửi trước khi giao (trạng thái hiện tại: "
@@ -586,18 +595,21 @@ public class OrderService {
         .forEach(item -> quantities.merge(item.getProductId(), item.getQuantity(), Integer::sum));
     eventPublisher.publishEvent(
         new OrderDeliveredEvent(
-            orderId,
+            order.getId(),
             order.getUserId(),
             quantities.entrySet().stream()
                 .map(entry -> new OrderDeliveredEvent.Item(entry.getKey(), entry.getValue()))
                 .toList()));
-    log.info("Order ID {} delivered.", orderId);
+    log.info("Order ID {} delivered.", order.getId());
     return orderRepository.save(order);
   }
 
   @Transactional
   public Order cancelOrder(Long orderId) {
-    Order order = findOrderByIdForUpdate(orderId);
+    return cancelLocked(findOrderByIdForUpdate(orderId));
+  }
+
+  private Order cancelLocked(Order order) {
     if (order.getOrderStatus() == OrderStatus.SHIPPED
         || order.getOrderStatus() == OrderStatus.DELIVERED
         || order.getOrderStatus() == OrderStatus.CANCELLED) {
@@ -612,9 +624,11 @@ public class OrderService {
     applyCancellationPaymentStatus(order);
     if (paidVnpay) {
       order.setPaymentReviewRequired(true);
-      log.warn("Order ID {} cancelled after VNPAY completion; manual refund is required.", orderId);
+      log.warn(
+          "Order ID {} cancelled after VNPAY completion; manual refund is required.",
+          order.getId());
     } else {
-      log.info("Order ID {} cancelled. Payment status set to CANCELLED.", orderId);
+      log.info("Order ID {} cancelled. Payment status set to CANCELLED.", order.getId());
     }
 
     Order saved = orderRepository.save(order);
@@ -624,17 +638,30 @@ public class OrderService {
 
   @Transactional
   public Order updateOrderStatus(Long orderId, OrderStatus newStatus) {
-    Order order = findOrderById(orderId);
+    Order order = findOrderByIdForUpdate(orderId);
     if (order.getOrderStatus() == newStatus) {
       return order;
     }
     return switch (newStatus) {
-      case CONFIRMED -> confirmedOrder(orderId);
-      case SHIPPED -> shippedOrder(orderId);
-      case DELIVERED -> deliveredOrder(orderId);
-      case CANCELLED -> cancelOrder(orderId);
+      case CONFIRMED -> confirmLocked(order);
+      case SHIPPED -> shipLocked(order);
+      case DELIVERED -> deliverLocked(order);
+      case CANCELLED -> cancelLocked(order);
       case PENDING -> throw invalidOrderState("Không thể chuyển đơn hàng về PENDING.");
     };
+  }
+
+  @Transactional
+  public OrderDTO cancelCustomerOrder(Long orderId, Long userId, OrderStatus requestedStatus) {
+    Order order = findOrderByIdForUpdate(orderId);
+    if (!order.getUserId().equals(userId)) {
+      throw new DomainException(HttpStatus.FORBIDDEN, "Bạn không có quyền hủy đơn hàng này.");
+    }
+    if (requestedStatus != OrderStatus.CANCELLED) {
+      throw new DomainException(HttpStatus.BAD_REQUEST, "Khách hàng chỉ có thể hủy đơn hàng.");
+    }
+    Order result = order.getOrderStatus() == OrderStatus.CANCELLED ? order : cancelLocked(order);
+    return new OrderDTO(result);
   }
 
   @Transactional(readOnly = true)

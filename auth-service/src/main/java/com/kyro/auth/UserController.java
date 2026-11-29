@@ -125,7 +125,6 @@ public class UserController {
   }
 
   @PostMapping("/me/addresses")
-  @Transactional
   public ResponseEntity<AddressDTO> addUserAddress(
       @RequestHeader("Authorization") String jwt, @RequestBody AddAddressRequest req) {
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -133,12 +132,7 @@ public class UserController {
       throw new DomainException(HttpStatus.UNAUTHORIZED, "Authentication failed");
     }
     String email = authentication.getName();
-    User user = userRepository.findByEmail(email);
-    if (user == null) {
-      throw new DomainException(HttpStatus.NOT_FOUND, "User not found for email: " + email);
-    }
-
-    AddressDTO createdAddress = userService.addUserAddress(user, req);
+    AddressDTO createdAddress = userService.addUserAddress(email, req);
     return ResponseEntity.ok(createdAddress);
   }
 

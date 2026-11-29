@@ -44,7 +44,7 @@ public class ProductService {
   }
 
   @Transactional
-  public Product createProduct(CreateProductRequest r) {
+  public ProductDTO createProduct(CreateProductRequest r) {
     Product p = new Product();
     apply(
         p,
@@ -59,7 +59,7 @@ public class ProductService {
         r.attributes());
     Product saved = products.save(p);
     events.publishProductCreated(saved);
-    return saved;
+    return new ProductDTO(saved);
   }
 
   @Transactional
@@ -162,22 +162,18 @@ public class ProductService {
     return PageRequest.of(page, size, Sort.by(sort));
   }
 
+  @Transactional(readOnly = true)
   public Map<String, Object> getAdminFilterStatistics() {
-    List<Product> all = products.findAll();
+    ProductVariantRepository.InventorySummary summary = variants.summarizeActiveInventory();
     return Map.of(
         "totalProducts",
-        all.size(),
+        products.count(),
+        "inStock",
+        summary.inStockProducts(),
         "totalStock",
-        all.stream().mapToInt(Product::getTotalStock).sum(),
+        summary.totalStock(),
         "totalInventoryValue",
-        all.stream()
-            .mapToLong(
-                p ->
-                    p.getVariants().stream()
-                        .filter(ProductVariant::isActive)
-                        .mapToLong(v -> v.getPrice() * v.getStock())
-                        .sum())
-            .sum());
+        summary.totalInventoryValue());
   }
 
   public Map<String, Object> getAllCategories() {
@@ -197,6 +193,7 @@ public class ProductService {
   public List<Map<String, Object>> getTopSellingProducts(int limit) {
     if (limit < 1) throw new IllegalArgumentException("limit must be positive");
     var sales = orders.getTopSellingProducts(limit);
+    if (sales.isEmpty()) return List.of();
     return mapTopSellingProducts(
         sales,
         products.findAllById(
@@ -211,12 +208,13 @@ public class ProductService {
         .filter(s -> byId.containsKey(s.productId()))
         .map(
             s -> {
-              ProductDTO p = new ProductDTO(byId.get(s.productId()));
+              Product p = byId.get(s.productId());
+              long minPrice = p.getMinPrice();
               Map<String, Object> m = new LinkedHashMap<>();
-              m.put("id", p.id());
-              m.put("title", p.title());
-              m.put("minPrice", p.minPrice());
-              m.put("minSalePrice", p.minSalePrice());
+              m.put("id", p.getId());
+              m.put("title", p.getTitle());
+              m.put("minPrice", minPrice);
+              m.put("minSalePrice", Pricing.salePrice(minPrice, p.getDiscountPercent()));
               m.put("quantitySold", s.quantitySold());
               return m;
             })

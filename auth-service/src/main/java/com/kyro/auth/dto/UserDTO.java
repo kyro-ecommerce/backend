@@ -1,6 +1,5 @@
 package com.kyro.auth.dto;
 
-import com.kyro.auth.Address;
 import com.kyro.auth.User;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -15,7 +14,7 @@ public class UserDTO {
   private String mobile;
   private boolean active;
   private boolean banned;
-  private List<Address> addresses;
+  private List<AddressDTO> addresses;
   private LocalDateTime createdAt;
   private String imageUrl;
   private String oauthProvider;
@@ -33,7 +32,7 @@ public class UserDTO {
       String mobile,
       boolean active,
       boolean banned,
-      List<Address> addresses,
+      List<AddressDTO> addresses,
       LocalDateTime createdAt,
       String imageUrl,
       String oauthProvider,
@@ -65,7 +64,10 @@ public class UserDTO {
     this.mobile = user.getPhone();
     this.active = user.isActive();
     this.banned = user.isBanned();
-    this.addresses = user.getAddress();
+    this.addresses =
+        user.getAddress() != null
+            ? user.getAddress().stream().map(AddressDTO::new).toList()
+            : List.of();
     this.createdAt = user.getCreatedAt();
     this.imageUrl = user.getImageUrl();
     this.oauthProvider = user.getOauthProvider();
@@ -137,11 +139,11 @@ public class UserDTO {
     this.banned = banned;
   }
 
-  public List<Address> getAddresses() {
+  public List<AddressDTO> getAddresses() {
     return addresses;
   }
 
-  public void setAddresses(List<Address> addresses) {
+  public void setAddresses(List<AddressDTO> addresses) {
     this.addresses = addresses;
   }
 

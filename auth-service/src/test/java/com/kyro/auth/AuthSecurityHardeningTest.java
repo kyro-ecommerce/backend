@@ -3,13 +3,17 @@ package com.kyro.auth;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.kyro.auth.dto.AddAddressRequest;
+import com.kyro.auth.dto.AddressDTO;
+import com.kyro.auth.dto.UserDTO;
 import com.kyro.auth.security.jwt.JwtUtils;
 import com.kyro.auth.security.otp.OtpService;
 import com.kyro.auth.security.userdetails.AppUserDetails;
 import com.kyro.exceptions.DomainException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import jakarta.persistence.EntityNotFoundException;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Date;
 import java.util.List;
@@ -214,5 +218,73 @@ class AuthSecurityHardeningTest {
 
     otpService.evictExpiredOtps();
     assertTrue(storage.isEmpty());
+  }
+
+  @Test
+  void userDtoCopiesAddressesIntoDetachedAddressDtos() {
+    User user = new User();
+    user.setId(7L);
+    user.setEmail("user@kyro.test");
+    Address addr = new Address();
+    addr.setId(11L);
+    addr.setFullName("Nguyen Van A");
+    addr.setProvince("HN");
+    addr.setDistrict("Cau Giay");
+    addr.setWard("Dich Vong");
+    addr.setStreet("123 Xuan Thuy");
+    addr.setPhoneNumber("0900000000");
+    addr.setUser(user);
+    List<Address> backing = new ArrayList<>();
+    backing.add(addr);
+    user.setAddress(backing);
+
+    UserDTO dto = new UserDTO(user);
+    backing.clear();
+
+    assertEquals(1, dto.getAddresses().size());
+    assertEquals("Nguyen Van A", dto.getAddresses().getFirst().getFullName());
+  }
+
+  @Test
+  void addUserAddressLoadsUserByEmailAndRejectsUnknownEmail() {
+    User user = new User();
+    user.setId(1L);
+    user.setEmail("owner@kyro.test");
+    user.setAddress(new ArrayList<>());
+
+    AddressRepository addressRepo =
+        (AddressRepository)
+            Proxy.newProxyInstance(
+                AddressRepository.class.getClassLoader(),
+                new Class<?>[] {AddressRepository.class},
+                (proxy, method, args) -> {
+                  if ("save".equals(method.getName()) && args != null && args.length == 1) {
+                    return args[0];
+                  }
+                  throw new UnsupportedOperationException(method.getName());
+                });
+    UserService userService =
+        new UserService(
+            userRepoStub(Map.of("owner@kyro.test", user)),
+            null,
+            null,
+            null,
+            addressRepo,
+            createJwtUtils());
+
+    AddAddressRequest req = new AddAddressRequest();
+    req.setFullName("Owner");
+    req.setProvince("HCM");
+    req.setDistrict("Q1");
+    req.setWard("Ben Nghe");
+    req.setStreet("1 Le Loi");
+    req.setPhoneNumber("0912345678");
+
+    AddressDTO created = userService.addUserAddress("owner@kyro.test", req);
+    assertEquals("Owner", created.getFullName());
+    assertEquals(1, user.getAddress().size());
+
+    assertThrows(
+        EntityNotFoundException.class, () -> userService.addUserAddress("missing@kyro.test", req));
   }
 }

@@ -46,20 +46,31 @@ class OrderServiceTest {
   @Test
   void statusUpdateUsesLifecycleTransitionAndRejectsPendingReset() {
     Order order = new Order();
+    order.setId(1L);
+    order.setUserId(16L);
+    order.setPaymentMethod(PaymentMethod.COD);
+    order.setStockReserved(true);
     order.setOrderStatus(OrderStatus.PENDING);
-    OrderService orderService =
-        new OrderService(null, null, null, null, null, null) {
-          @Override
-          public Order findOrderById(Long orderId) {
-            return order;
-          }
+    order.setOrderDate(LocalDateTime.now());
+    order.setTotalDiscountedPrice(100_000L);
+    order.setShippingAddress(new OrderAddress());
+    order.setOrderItems(List.of());
 
-          @Override
-          public Order confirmedOrder(Long orderId) {
-            order.setOrderStatus(OrderStatus.CONFIRMED);
-            return order;
-          }
-        };
+    OrderRepository repo =
+        (OrderRepository)
+            Proxy.newProxyInstance(
+                OrderRepository.class.getClassLoader(),
+                new Class<?>[] {OrderRepository.class},
+                (proxy, method, args) -> {
+                  if ("findByIdForUpdate".equals(method.getName())) {
+                    return Optional.of(order);
+                  }
+                  if ("save".equals(method.getName())) {
+                    return args[0];
+                  }
+                  throw new UnsupportedOperationException(method.getName());
+                });
+    OrderService orderService = new OrderService(repo, null, null, null, null, event -> {});
 
     assertEquals(
         OrderStatus.CONFIRMED,
@@ -69,6 +80,72 @@ class OrderServiceTest {
             DomainException.class, () -> orderService.updateOrderStatus(1L, OrderStatus.PENDING));
     assertEquals(409, exception.getStatus().value());
     assertEquals("INVALID_ORDER_STATE", exception.getErrorCode());
+  }
+
+  @Test
+  void cancelCustomerOrderMapsDtoForFreshAndIdempotentCancelAndValidatesAccess() {
+    Order order = new Order();
+    order.setId(4L);
+    order.setUserId(16L);
+    order.setPaymentMethod(PaymentMethod.COD);
+    order.setPaymentStatus(PaymentStatus.PENDING);
+    order.setOrderStatus(OrderStatus.PENDING);
+    OrderItem item = new OrderItem();
+    item.setId(10L);
+    item.setProductId(20L);
+    item.setVariantId(30L);
+    item.setQuantity(2);
+    item.setPrice(100_000L);
+    item.setDiscountedPrice(90_000L);
+    item.setOrder(order);
+    order.setOrderItems(List.of(item));
+
+    OrderRepository repo =
+        (OrderRepository)
+            Proxy.newProxyInstance(
+                OrderRepository.class.getClassLoader(),
+                new Class<?>[] {OrderRepository.class},
+                (proxy, method, args) -> {
+                  if ("findByIdForUpdate".equals(method.getName())) {
+                    return Optional.of(order);
+                  }
+                  if ("save".equals(method.getName())) {
+                    return args[0];
+                  }
+                  throw new UnsupportedOperationException(method.getName());
+                });
+    List<Object> publishedEvents = new ArrayList<>();
+    OrderService orderService =
+        new OrderService(repo, null, null, null, null, publishedEvents::add);
+
+    DomainException forbidden =
+        assertThrows(
+            DomainException.class,
+            () -> orderService.cancelCustomerOrder(4L, 99L, OrderStatus.CANCELLED));
+    assertEquals(403, forbidden.getStatus().value());
+
+    DomainException badStatus =
+        assertThrows(
+            DomainException.class,
+            () -> orderService.cancelCustomerOrder(4L, 16L, OrderStatus.DELIVERED));
+    assertEquals(400, badStatus.getStatus().value());
+    assertTrue(publishedEvents.isEmpty());
+
+    OrderDTO firstCancel = orderService.cancelCustomerOrder(4L, 16L, OrderStatus.CANCELLED);
+    assertEquals(OrderStatus.CANCELLED, firstCancel.getOrderStatus());
+    assertEquals(1, firstCancel.getOrderItems().size());
+    int eventsAfterFirstCancel = publishedEvents.size();
+    assertTrue(
+        publishedEvents.stream().anyMatch(OrderCancelledEvent.class::isInstance),
+        "First cancel must publish OrderCancelledEvent");
+
+    OrderDTO idempotentCancel = orderService.cancelCustomerOrder(4L, 16L, OrderStatus.CANCELLED);
+    assertEquals(OrderStatus.CANCELLED, idempotentCancel.getOrderStatus());
+    assertEquals(1, idempotentCancel.getOrderItems().size());
+    assertEquals(
+        eventsAfterFirstCancel,
+        publishedEvents.size(),
+        "Idempotent cancel must not republish cancellation events");
   }
 
   @Test
