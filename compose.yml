@@ -369,6 +369,7 @@ services:
       RABBITMQ_URL: amqp://guest:guest@kyro-rabbitmq:5672/
       REDIS_URL: redis://kyro-redis:6379/1
       CATALOG_SERVICE_URL: http://api-gateway:8080
+      AUTO_BOOTSTRAP_CATALOG: ${AI_AUTO_BOOTSTRAP_CATALOG:-true}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set}
       RUN_EVENT_CONSUMER_IN_API: "true"
       EMBEDDING_WARMUP: ${AI_EMBEDDING_WARMUP:-true}
