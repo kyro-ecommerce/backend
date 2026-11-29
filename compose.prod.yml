@@ -1,0 +1,111 @@
+# Production override for VPS deployment with GHCR images (kyro-ecommerce org).
+# Usage:
+#   docker compose -f compose.yml -f compose.prod.yml pull
+#   docker compose -f compose.yml -f compose.prod.yml up -d --no-build
+# With Cloudflare Tunnel (after setting CLOUDFLARE_TUNNEL_TOKEN in .env):
+#   docker compose -f compose.yml -f compose.prod.yml --profile tunnel up -d --no-build
+
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    mem_limit: 1024m
+
+  redis:
+    ports: !override
+      - "127.0.0.1:6379:6379"
+    mem_limit: 256m
+
+  rabbitmq:
+    ports: !override
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+      - "127.0.0.1:15692:15692"
+    mem_limit: 512m
+
+  eureka-server:
+    image: ghcr.io/kyro-ecommerce/backend/eureka-server:${IMAGE_TAG:-latest}
+    ports: !override
+      - "127.0.0.1:8761:8761"
+    mem_limit: 320m
+
+  config-server:
+    image: ghcr.io/kyro-ecommerce/backend/config-server:${IMAGE_TAG:-latest}
+    ports: !override
+      - "127.0.0.1:8888:8888"
+    mem_limit: 320m
+
+  api-gateway:
+    image: ghcr.io/kyro-ecommerce/backend/api-gateway:${IMAGE_TAG:-latest}
+    ports: !override
+      - "127.0.0.1:8080:8080"
+    environment:
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:5174,http://localhost:3000,http://localhost:8080}
+    mem_limit: 512m
+
+  auth-service:
+    image: ghcr.io/kyro-ecommerce/backend/auth-service:${IMAGE_TAG:-latest}
+    mem_limit: 448m
+
+  catalog-service:
+    image: ghcr.io/kyro-ecommerce/backend/catalog-service:${IMAGE_TAG:-latest}
+    mem_limit: 512m
+
+  cart-service:
+    image: ghcr.io/kyro-ecommerce/backend/cart-service:${IMAGE_TAG:-latest}
+    mem_limit: 448m
+
+  notification-service:
+    image: ghcr.io/kyro-ecommerce/backend/notification-service:${IMAGE_TAG:-latest}
+    mem_limit: 320m
+
+  order-service:
+    image: ghcr.io/kyro-ecommerce/backend/order-service:${IMAGE_TAG:-latest}
+    mem_limit: 512m
+
+  payment-service:
+    image: ghcr.io/kyro-ecommerce/backend/payment-service:${IMAGE_TAG:-latest}
+    mem_limit: 448m
+
+  ai-service:
+    image: ghcr.io/kyro-ecommerce/ai-service:${AI_IMAGE_TAG:-latest}
+    ports: !override
+      - "127.0.0.1:8000:8000"
+    mem_limit: 1536m
+
+  zipkin:
+    ports: !override
+      - "127.0.0.1:9411:9411"
+    environment:
+      MEM_MAX_SPANS: "10000"
+    mem_limit: 256m
+
+  prometheus:
+    ports: !override
+      - "127.0.0.1:9090:9090"
+    mem_limit: 384m
+
+  grafana:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    mem_limit: 256m
+
+  dozzle:
+    ports: !override
+      - "127.0.0.1:9999:8080"
+    mem_limit: 128m
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: kyro-cloudflared
+    profiles: ["tunnel"]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: always
