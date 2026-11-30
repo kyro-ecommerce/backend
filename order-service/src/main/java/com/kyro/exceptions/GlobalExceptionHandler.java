@@ -64,7 +64,8 @@ public class GlobalExceptionHandler {
         new AppException(
             HttpStatus.SERVICE_UNAVAILABLE,
             "DEPENDENCY_UNAVAILABLE",
-            "Dịch vụ phụ thuộc tạm thời không khả dụng. Vui lòng thử lại."));
+            "Dịch vụ phụ thuộc tạm thời không khả dụng. Vui lòng thử lại.",
+            ex));
   }
 
   // 3. Handles Spring Validation annotations errors

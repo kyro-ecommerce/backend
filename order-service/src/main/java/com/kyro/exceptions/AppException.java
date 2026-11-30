@@ -24,6 +24,12 @@ public class AppException extends RuntimeException {
     this.errorCode = errorCode;
   }
 
+  public AppException(HttpStatus status, String errorCode, String message, Throwable cause) {
+    super(message, cause);
+    this.status = status;
+    this.errorCode = errorCode;
+  }
+
   public AppException(ErrorCode errorCode) {
     super(errorCode.getDefaultMessage());
     this.status = errorCode.getStatus();
