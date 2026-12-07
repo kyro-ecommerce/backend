@@ -66,4 +66,17 @@ class RateLimiterConfigTest {
 
     assertEquals("ip_anonymous", resolver.resolve(exchange).block());
   }
+
+  @Test
+  void clientIpKeyResolverIgnoresUntrustedUserIdHeader() {
+    KeyResolver ipOnlyResolver = new RateLimiterConfig().clientIpKeyResolver();
+    var exchange =
+        MockServerWebExchange.from(
+            MockServerHttpRequest.post("/api/v1/auth/login")
+                .header("X-User-Id", "forged-attacker-id")
+                .header("CF-Connecting-IP", "203.0.113.55")
+                .build());
+
+    assertEquals("ip_203.0.113.55", ipOnlyResolver.resolve(exchange).block());
+  }
 }

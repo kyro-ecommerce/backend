@@ -22,10 +22,13 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
   private static final Logger log = LoggerFactory.getLogger(OAuth2SuccessHandler.class);
   private final JwtUtils jwtUtils;
   private final CookieUtils cookieUtils;
+  private final OAuth2CodeStore oAuth2CodeStore;
 
-  public OAuth2SuccessHandler(JwtUtils jwtUtils, CookieUtils cookieUtils) {
+  public OAuth2SuccessHandler(
+      JwtUtils jwtUtils, CookieUtils cookieUtils, OAuth2CodeStore oAuth2CodeStore) {
     this.jwtUtils = jwtUtils;
     this.cookieUtils = cookieUtils;
+    this.oAuth2CodeStore = oAuth2CodeStore;
   }
 
   @Value("${app.oauth2.redirectUri:http://localhost:5173/oauth2/callback}")
@@ -69,15 +72,16 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
 
     cookieUtils.addRefreshTokenCookie(response, refreshToken, refreshTokenExpirationTime);
 
-    String redirectUrl = buildRedirectUrl(accessToken);
-    log.info("OAuth2 login successful for user {}, redirecting to: {}", email, redirectUrl);
+    String exchangeCode = oAuth2CodeStore.issue(accessToken);
+    String redirectUrl = buildRedirectUrl(exchangeCode);
+    log.info("OAuth2 login successful for user {}, redirecting to callback", email);
     getRedirectStrategy().sendRedirect(request, response, redirectUrl);
   }
 
-  private String buildRedirectUrl(String accessToken) {
+  private String buildRedirectUrl(String exchangeCode) {
     String baseUri = (defaultRedirectUri != null) ? defaultRedirectUri : "/";
     return UriComponentsBuilder.fromUriString(baseUri)
-        .queryParam("token", accessToken)
+        .queryParam("code", exchangeCode)
         .build()
         .toUriString();
   }
