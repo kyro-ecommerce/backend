@@ -3,6 +3,7 @@ package com.kyro.auth;
 import com.kyro.auth.dto.LoginRequest;
 import com.kyro.auth.dto.RegisterRequest;
 import com.kyro.auth.security.jwt.JwtUtils;
+import com.kyro.auth.security.oauth2.OAuth2CodeStore;
 import com.kyro.auth.security.otp.OtpService;
 import com.kyro.auth.security.userdetails.AppUserDetails;
 import com.kyro.auth.security.userdetails.AppUserDetailsService;
@@ -38,6 +39,7 @@ public class AuthController {
   private final UserService userService;
   private final UserRepository userRepository;
   private final OtpService otpService;
+  private final OAuth2CodeStore oAuth2CodeStore;
 
   public AuthController(
       JwtUtils jwtUtils,
@@ -46,7 +48,8 @@ public class AuthController {
       AuthenticationManager authenticationManager,
       UserService userService,
       UserRepository userRepository,
-      OtpService otpService) {
+      OtpService otpService,
+      OAuth2CodeStore oAuth2CodeStore) {
     this.jwtUtils = jwtUtils;
     this.cookieUtils = cookieUtils;
     this.userDetailsService = userDetailsService;
@@ -54,6 +57,7 @@ public class AuthController {
     this.userService = userService;
     this.userRepository = userRepository;
     this.otpService = otpService;
+    this.oAuth2CodeStore = oAuth2CodeStore;
   }
 
   @Value("${auth.token.refreshExpirationInMils}")
@@ -122,6 +126,22 @@ public class AuthController {
       return ResponseEntity.ok(token);
     }
     throw new DomainException(HttpStatus.FORBIDDEN, "Refresh token không hợp lệ hoặc đã hết hạn.");
+  }
+
+  @PostMapping("/oauth2/exchange")
+  public ResponseEntity<Map<String, String>> exchangeOAuth2Code(
+      @RequestBody(required = false) Map<String, String> request) {
+    String code = request != null ? request.get("code") : null;
+    String accessToken =
+        oAuth2CodeStore
+            .consume(code)
+            .orElseThrow(
+                () ->
+                    new DomainException(
+                        HttpStatus.UNAUTHORIZED,
+                        "INVALID_OAUTH2_CODE",
+                        "Mã xác thực OAuth2 không hợp lệ hoặc đã hết hạn."));
+    return ResponseEntity.ok(Map.of("accessToken", accessToken));
   }
 
   @PostMapping("/logout")

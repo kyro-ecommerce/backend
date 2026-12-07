@@ -46,6 +46,20 @@ spring:
             allowedHeaders: "*"
             allowCredentials: true
       routes:
+        # Route to Auth Service (Rate-limited sensitive endpoints)
+        - id: auth-service-ratelimited
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/login, /api/v1/auth/register, /api/v1/auth/verification, /api/v1/auth/verification/resend, /api/v1/auth/password-reset, /api/v1/auth/oauth2/exchange
+          filters:
+            - StripPrefix=0
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: ${AUTH_RATE_LIMIT_REPLENISH:1}
+                redis-rate-limiter.burstCapacity: ${AUTH_RATE_LIMIT_BURST:20}
+                redis-rate-limiter.requestedTokens: ${AUTH_RATE_LIMIT_REQUESTED:2}
+                key-resolver: "#{@clientIpKeyResolver}"
+
         # Route to Auth Service
         - id: auth-service
           uri: lb://auth-service
@@ -234,12 +248,16 @@ auth:
   token:
     jwtSecret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
 
+app:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}
+
 springdoc:
   api-docs:
-    enabled: true
+    enabled: ${API_DOCS_ENABLED:true}
 
 scalar:
-  enabled: true
+  enabled: ${API_DOCS_ENABLED:true}
   sources:
     - title: Auth Service
       url: /auth-service/v3/api-docs

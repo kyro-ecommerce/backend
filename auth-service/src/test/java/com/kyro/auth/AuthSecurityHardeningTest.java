@@ -6,9 +6,11 @@ import com.kyro.auth.dto.AddAddressRequest;
 import com.kyro.auth.dto.AddressDTO;
 import com.kyro.auth.dto.UserDTO;
 import com.kyro.auth.security.jwt.JwtUtils;
+import com.kyro.auth.security.oauth2.OAuth2CodeStore;
 import com.kyro.auth.security.otp.OtpService;
 import com.kyro.auth.security.userdetails.AppUserDetails;
 import com.kyro.exceptions.DomainException;
+import com.kyro.utils.CookieUtils;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import jakarta.persistence.EntityNotFoundException;
@@ -27,6 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import javax.crypto.SecretKey;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -286,5 +289,76 @@ class AuthSecurityHardeningTest {
 
     assertThrows(
         EntityNotFoundException.class, () -> userService.addUserAddress("missing@kyro.test", req));
+  }
+
+  @Test
+  void oauth2CodeStoreEnforcesSingleUseConcurrencyAndExpiry() throws Exception {
+    OAuth2CodeStore store = new OAuth2CodeStore();
+    ReflectionTestUtils.setField(store, "codeTtlSeconds", 60L);
+
+    String code = store.issue("jwt-access-token-sample");
+    assertNotNull(code);
+    assertFalse(code.contains("jwt-access-token-sample"));
+
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    CountDownLatch start = new CountDownLatch(1);
+    try {
+      Future<Optional<String>> f1 =
+          pool.submit(
+              () -> {
+                start.await();
+                return store.consume(code);
+              });
+      Future<Optional<String>> f2 =
+          pool.submit(
+              () -> {
+                start.await();
+                return store.consume(code);
+              });
+      start.countDown();
+
+      Optional<String> r1 = f1.get();
+      Optional<String> r2 = f2.get();
+      assertNotEquals(r1.isPresent(), r2.isPresent(), "Only one concurrent consumer may succeed");
+      assertEquals("jwt-access-token-sample", r1.orElseGet(r2::orElseThrow));
+    } finally {
+      pool.shutdownNow();
+    }
+
+    assertTrue(store.consume(code).isEmpty(), "Consumed code cannot be replayed");
+
+    ReflectionTestUtils.setField(store, "codeTtlSeconds", -1L);
+    String expiredCode = store.issue("expired-jwt");
+    assertTrue(store.consume(expiredCode).isEmpty());
+
+    store.issue("stale-jwt");
+    Map<?, ?> storage = (Map<?, ?>) ReflectionTestUtils.getField(store, "storage");
+    assertNotNull(storage);
+    assertEquals(1, storage.size());
+    store.evictExpiredCodes();
+    assertTrue(storage.isEmpty());
+  }
+
+  @Test
+  void cookieUtilsMatchesSecureAndSameSiteOnAddAndDelete() {
+    CookieUtils prodCookies = new CookieUtils();
+    ReflectionTestUtils.setField(prodCookies, "useSecureCookie", true);
+
+    MockHttpServletResponse loginResp = new MockHttpServletResponse();
+    prodCookies.addRefreshTokenCookie(loginResp, "refresh-val", 86_400_000L);
+    String setHeader = loginResp.getHeader("Set-Cookie");
+    assertNotNull(setHeader);
+    assertTrue(setHeader.contains("HttpOnly"));
+    assertTrue(setHeader.contains("Secure"));
+    assertTrue(setHeader.contains("SameSite=None"));
+
+    MockHttpServletResponse logoutResp = new MockHttpServletResponse();
+    prodCookies.deleteRefreshTokenCookie(logoutResp);
+    String clearHeader = logoutResp.getHeader("Set-Cookie");
+    assertNotNull(clearHeader);
+    assertTrue(clearHeader.contains("Max-Age=0"));
+    assertTrue(clearHeader.contains("HttpOnly"));
+    assertTrue(clearHeader.contains("Secure"));
+    assertTrue(clearHeader.contains("SameSite=None"));
   }
 }

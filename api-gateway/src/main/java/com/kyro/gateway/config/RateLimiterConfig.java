@@ -3,6 +3,7 @@ package com.kyro.gateway.config;
 import org.springframework.cloud.gateway.filter.ratelimit.KeyResolver;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
@@ -11,6 +12,7 @@ import reactor.core.publisher.Mono;
 public class RateLimiterConfig {
 
   @Bean
+  @Primary
   public KeyResolver userKeyResolver() {
     return exchange -> {
       String userId = exchange.getRequest().getHeaders().getFirst("X-User-Id");
@@ -19,6 +21,15 @@ public class RateLimiterConfig {
       }
       return Mono.just("ip_" + resolveClientIp(exchange));
     };
+  }
+
+  /**
+   * IP-only key resolver for unauthenticated routes (such as /api/v1/auth/login) where clients
+   * could otherwise forge arbitrary X-User-Id headers to bypass rate limiting.
+   */
+  @Bean
+  public KeyResolver clientIpKeyResolver() {
+    return exchange -> Mono.just("ip_" + resolveClientIp(exchange));
   }
 
   private String resolveClientIp(ServerWebExchange exchange) {

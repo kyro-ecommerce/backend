@@ -63,7 +63,6 @@ public class CookieUtils {
     Cookie[] cookies = request.getCookies();
     if (cookies != null) {
       for (Cookie cookie : cookies) {
-        System.out.println("Names of the cookie found: " + cookie.getName());
         if ("refreshToken".equals(cookie.getName())) {
           return cookie.getValue();
         }
@@ -72,14 +71,18 @@ public class CookieUtils {
     return null;
   }
 
-  /** Remove refresh token cookie */
+  /** Remove refresh token cookie with matching Secure and SameSite attributes */
   public void deleteRefreshTokenCookie(HttpServletResponse response) {
-    Cookie cookie = new Cookie(REFRESH_TOKEN_COOKIE_NAME, null);
+    if (response == null) {
+      throw new IllegalArgumentException("HttpServletResponse cannot be null");
+    }
+    Cookie cookie = new Cookie(REFRESH_TOKEN_COOKIE_NAME, "");
     cookie.setHttpOnly(true);
-    cookie.setSecure(true);
+    cookie.setSecure(useSecureCookie);
     cookie.setPath("/");
-    cookie.setMaxAge(0); // Delete cookie
-    response.addCookie(cookie);
+    cookie.setMaxAge(0);
+    String sameSite = useSecureCookie ? "None" : "Lax";
+    setResponseHeader(response, cookie, sameSite);
   }
 
   /** Log all cookies for debugging */
