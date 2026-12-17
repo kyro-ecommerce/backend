@@ -364,11 +364,14 @@ services:
         condition: service_healthy
     env_file:
       - ../AI-service/.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: postgresql+psycopg://${DATABASE_USERNAME:-postgres}:${DATABASE_PASSWORD:-postgres_password}@kyro-postgres:5432/ai_service
       RABBITMQ_URL: amqp://guest:guest@kyro-rabbitmq:5672/
       REDIS_URL: redis://kyro-redis:6379/1
       CATALOG_SERVICE_URL: http://api-gateway:8080
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL_IN_DOCKER:-http://host.docker.internal:11434}
       AUTO_BOOTSTRAP_CATALOG: ${AI_AUTO_BOOTSTRAP_CATALOG:-true}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set}
       RUN_EVENT_CONSUMER_IN_API: "true"
