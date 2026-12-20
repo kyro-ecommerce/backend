@@ -27,6 +27,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 
@@ -94,7 +95,32 @@ class ProductOpenInViewIntegrationTest {
   @Autowired AdminProductController adminProductController;
   @Autowired OrderClient orderClient;
   @Autowired JdbcTemplate jdbc;
+  @Autowired ProductService productService;
   @Autowired ObjectMapper objectMapper;
+
+  @Test
+  @Transactional
+  void publicColorFilterMatchesOnlyTheRequestedColorIgnoringCase() {
+    var ids =
+        jdbc.queryForList(
+            "select distinct product_id from product_variant where active order by product_id limit"
+                + " 2",
+            Long.class);
+    jdbc.update(
+        "insert into product_attribute (product_id, name, value) values "
+            + "(?, 'color', 'Test Black'), (?, 'color', 'TEST BLACK'), (?, 'size', 'Test Black')",
+        ids.getFirst(),
+        ids.getFirst(),
+        ids.getLast());
+    FilterProduct filter = new FilterProduct();
+    filter.setColor(" test BLACK ");
+    var page = ProductService.productPageable(0, 1, List.of(), false);
+    var result = productService.getProductsWithFilter(page, filter, false);
+    assertThat(result.getTotalElements()).isEqualTo(1);
+    assertThat(result.getContent()).extracting(ProductDTO::id).containsExactly(ids.getFirst());
+    filter.setColor("Test");
+    assertThat(productService.getProductsWithFilter(page, filter, false)).isEmpty();
+  }
 
   @Test
   void adminSummaryWorksWithOpenInViewFalseAndMatchesDatabase() throws Exception {
