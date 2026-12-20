@@ -18,6 +18,12 @@ spring:
     password: ${RABBITMQ_PASSWORD:guest}
 
 resilience4j:
+  circuitbreaker:
+    instances:
+      CartClientgetSelectionLongCartSelectionRequest:
+        # An unavailable cart item is a business conflict, not a Cart outage.
+        ignoreExceptions:
+          - feign.FeignException$Conflict
   timelimiter:
     configs:
       default:

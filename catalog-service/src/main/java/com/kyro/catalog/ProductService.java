@@ -106,6 +106,18 @@ public class ProductService {
                     cb.like(cb.lower(root.get("brand")), q)));
           }
           if (categoryIds != null) ps.add(root.get("category").get("id").in(categoryIds));
+          String color = clean(f.getColor());
+          if (!includeInactive && color != null) {
+            Subquery<Integer> match = query.subquery(Integer.class);
+            Root<ProductAttribute> attribute = match.from(ProductAttribute.class);
+            match
+                .select(cb.literal(1))
+                .where(
+                    cb.equal(attribute.get("product"), root),
+                    cb.equal(attribute.get("name"), "color"),
+                    cb.equal(cb.lower(attribute.get("value")), color.toLowerCase(Locale.ROOT)));
+            ps.add(cb.exists(match));
+          }
           if (clean(f.getBrand()) != null)
             ps.add(
                 cb.equal(
