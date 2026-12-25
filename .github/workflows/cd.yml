@@ -180,20 +180,29 @@ jobs:
           SERVICES_LIST: ${{ needs.check-changes.outputs.services_list }}
           CONFIG_CHANGED: ${{ needs.check-changes.outputs.config_changed }}
         run: |
-          ssh -i ~/.ssh/id_deploy "${VPS_USER}@${VPS_HOST}" \
-            "GHCR_USERNAME=$(printf '%q' "$GHCR_USERNAME") GHCR_TOKEN=$(printf '%q' "$GHCR_TOKEN") SERVICES_LIST=$(printf '%q' "$SERVICES_LIST") CONFIG_CHANGED=$(printf '%q' "$CONFIG_CHANGED") bash -s" <<'EOF'
+          # Send credentials on stdin, outside the SSH command line.
+          {
+            printf 'GHCR_TOKEN=%q\n' "$GHCR_TOKEN"
+            printf 'GHCR_USERNAME=%q\n' "$GHCR_USERNAME"
+            printf 'SERVICES_LIST=%q\n' "$SERVICES_LIST"
+            printf 'CONFIG_CHANGED=%q\n' "$CONFIG_CHANGED"
+            cat <<'EOF'
           set -euo pipefail
 
           exec 9>/tmp/kyro-deploy.lock
           flock -w 300 9
-          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          # Keep registry credentials separate from the server's normal Docker config.
+          config_dir=$(sudo -n mktemp -d /run/kyro-cd.XXXXXXXX)
+          trap 'sudo -n rm -f "$config_dir/config.json" && sudo -n rmdir "$config_dir"' EXIT
+          DOCKER=(sudo -n docker --config "$config_dir")
 
           cd "$HOME/apps/backend"
-          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+          printf '%s\n' "$GHCR_TOKEN" | "${DOCKER[@]}" login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+          unset GHCR_TOKEN
 
           git pull --ff-only origin main
 
-          COMPOSE_CMD=(docker compose -f compose.yml -f compose.prod.yml)
+          COMPOSE_CMD=("${DOCKER[@]}" compose -f compose.yml -f compose.prod.yml)
           if grep -q '^CLOUDFLARE_TUNNEL_TOKEN=.\+' .env 2>/dev/null; then
             COMPOSE_CMD+=(--profile tunnel)
           fi
@@ -237,6 +246,7 @@ jobs:
             fi
           fi
 
-          docker image prune -f
+          "${DOCKER[@]}" image prune -f
           "${COMPOSE_CMD[@]}" ps
           EOF
+          } | ssh -o BatchMode=yes -i ~/.ssh/id_deploy "${VPS_USER}@${VPS_HOST}" 'bash -se'
